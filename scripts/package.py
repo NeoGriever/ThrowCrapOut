@@ -57,4 +57,8 @@ entry["IsTestingExclusive"] = False
 repository_json = json.dumps([entry], ensure_ascii=False, indent=2) + "\n"
 for filename in ("repo.json", "pluginmaster.json"):
     (root / filename).write_text(repository_json)
+project_manifest = root / "ThrowCrapOut.json"
+source = json.loads(project_manifest.read_text())
+source.update({key: manifest[key] for key in source.keys() if key in manifest})
+project_manifest.write_text(json.dumps(source, ensure_ascii=False, indent=2) + "\n")
 print(f"Prepared ThrowCrapOut {manifest['AssemblyVersion']}: repo.json, pluginmaster.json and {destination.relative_to(root)}/latest.zip")

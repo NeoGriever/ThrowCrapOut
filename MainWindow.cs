@@ -32,7 +32,7 @@ internal sealed class MainWindow(ArmouryScanner scanner, Configuration config, A
     public override void PreDraw()
     {
         WindowName = $"ThrowCrapOut - {T("Armoury")}###TcoArsenal";
-        Size = new Vector2(523, 834);
+        Size = new Vector2(523, 798);
         SizeCondition = ImGuiCond.Always;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = Size.Value, MaximumSize = Size.Value };
         Flags = ImGuiWindowFlags.NoResize;

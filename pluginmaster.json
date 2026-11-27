@@ -16,10 +16,13 @@
     "Punchline": "Organize your armoury and move unused gear to inventory.",
     "Changelog": "0.6.0.4: Exposed the new sorting algorithm and added a per-run diagnostic log.",
     "IconUrl": "https://raw.githubusercontent.com/NeoGriever/ThrowCrapOut/main/plugins/ThrowCrapOut/icon.png",
-    "DownloadLinkInstall": "https://raw.githubusercontent.com/NeoGriever/ThrowCrapOut/main/plugins/ThrowCrapOut/latest.zip",
-    "DownloadLinkUpdate": "https://raw.githubusercontent.com/NeoGriever/ThrowCrapOut/main/plugins/ThrowCrapOut/latest.zip",
-    "LastUpdate": "1795788580",
+    "DownloadLinkInstall": "https://github.com/NeoGriever/ThrowCrapOut/raw/main/plugins/ThrowCrapOut/latest.zip",
+    "DownloadLinkUpdate": "https://github.com/NeoGriever/ThrowCrapOut/raw/main/plugins/ThrowCrapOut/latest.zip",
+    "LastUpdate": 1795789411,
     "IsHide": false,
-    "IsTestingExclusive": false
+    "IsTestingExclusive": false,
+    "TestingDalamudApiLevel": 15,
+    "TestingAssemblyVersion": "0.6.0.4",
+    "DownloadLinkTesting": "https://github.com/NeoGriever/ThrowCrapOut/raw/main/plugins/ThrowCrapOut/latest.zip"
   }
 ]
