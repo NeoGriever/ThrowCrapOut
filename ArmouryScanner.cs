@@ -24,7 +24,7 @@ internal sealed record ArmourySnapshot(DateTimeOffset? CapturedAt, string Status
     public static ArmourySnapshot Empty(string status) => new(null, status, []);
 }
 
-internal sealed partial class ArmouryScanner(IClientState clientState, IPlayerState playerState, IDataManager data, IPluginLog log, Configuration config, IChatGui chat)
+internal sealed partial class ArmouryScanner(IClientState clientState, IPlayerState playerState, IDataManager data, IPluginLog log, Configuration config, IChatGui chat, string sortLogPath)
 {
     private static readonly (InventoryType Type, string Name)[] Containers =
     [

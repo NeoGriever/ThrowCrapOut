@@ -13,6 +13,65 @@ internal static class InventorySortPlan
         return PlanPermutation(slots, target);
     }
 
+
+    public static List<SlotSwap> CreateOptimized(SortEntry?[] slots, bool split)
+    {
+        var target = slots.OrderBy(item => item == null ? 1 : split && !item.InGearset ? 2 : 0)
+            .ThenByDescending(item => item?.Level ?? 0).ToArray();
+        var working = slots.ToArray();
+        var result = new List<SlotSwap>();
+        // Preserve already-correct slots and preferentially close two-cycles.
+        for (var left = 0; left < working.Length; left++)
+        {
+            if (Equals(working[left], target[left])) continue;
+            var right = -1;
+            for (var i = left + 1; i < working.Length; i++)
+            {
+                if (Equals(working[i], target[left]) && Equals(working[left], target[i]))
+                {
+                    right = i;
+                    break;
+                }
+            }
+            if (right < 0) continue;
+            result.Add(new(left, right, working[left], working[right]));
+            (working[left], working[right]) = (working[right], working[left]);
+        }
+        // Search for the largest immediate increase in correct positions.
+        while (true)
+        {
+            var bestLeft = -1;
+            var bestRight = -1;
+            var bestGain = 0;
+            for (var left = 0; left < working.Length; left++)
+            {
+                if (Equals(working[left], target[left])) continue;
+                for (var right = left + 1; right < working.Length; right++)
+                {
+                    if (Equals(working[right], target[right]) || Equals(working[left], working[right])) continue;
+                    var gain = (Equals(working[right], target[left]) ? 1 : 0) +
+                        (Equals(working[left], target[right]) ? 1 : 0);
+                    if (gain <= bestGain) continue;
+                    bestGain = gain;
+                    bestLeft = left;
+                    bestRight = right;
+                }
+            }
+            if (bestLeft < 0) break;
+            result.Add(new(bestLeft, bestRight, working[bestLeft], working[bestRight]));
+            (working[bestLeft], working[bestRight]) = (working[bestRight], working[bestLeft]);
+        }
+        // Every remaining cycle is handled by the established safe planner.
+        result.AddRange(PlanPermutation(working, target));
+        var legacy = PlanPermutation(slots, target);
+        return result.Count < legacy.Count ? result : legacy;
+    }
+
+    public static List<SlotSwap> Create(SortEntry?[] slots, bool split, bool useNewAlgorithm)
+    {
+        return useNewAlgorithm ? CreateOptimized(slots, split) : Create(slots, split);
+    }
+
     private readonly record struct SlotKey(SortEntry? Item);
 
     public static List<SlotSwap> Randomize(SortEntry?[] slots, Random random)

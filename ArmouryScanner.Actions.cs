@@ -25,6 +25,10 @@ internal sealed partial class ArmouryScanner
     private int completedSteps;
     private int totalSteps;
     private ulong actionCharacterId;
+    private bool sortLoggingEnabled;
+    private string lastSortState = "";
+    private long lastSortStateAt;
+    private long sortStartedAt;
     public bool ActionBusy => activeAction != null;
     public bool Busy => MoveBusy || ActionBusy;
     public OperationStatus Status { get; private set; }
@@ -62,6 +66,22 @@ internal sealed partial class ArmouryScanner
     public void RequestAction(ArsenalAction action)
     {
         if (Busy) return;
+        sortLoggingEnabled = action is ArsenalAction.Sort or ArsenalAction.Split or ArsenalAction.Random;
+        if (sortLoggingEnabled)
+        {
+            sortStartedAt = Environment.TickCount64;
+            lastSortState = "";
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(sortLogPath)!);
+                File.WriteAllText(sortLogPath, $"{DateTimeOffset.Now:O} START action={action} algorithm={(config.UseNewSortingAlgorithm ? "new" : "legacy")} delayMs={config.EffectiveDelay} version=0.6.0.4{Environment.NewLine}");
+            }
+            catch (Exception ex)
+            {
+                sortLoggingEnabled = false;
+                log.Warning(ex, "Sort diagnostic log could not be opened: {Path}", sortLogPath);
+            }
+        }
         Status = OperationStatus.Working;
         activeAction = action;
         actionNeedsScan = true;
@@ -71,11 +91,38 @@ internal sealed partial class ArmouryScanner
         stopping = false;
         MoveStatus = "";
         ActionStatus = T("Scanning", T(action.ToString()));
+        TraceSort("Scanning inventory");
+    }
+
+    private void TraceSort(string message)
+    {
+        if (!sortLoggingEnabled) return;
+        try
+        {
+            File.AppendAllText(sortLogPath,
+                $"{DateTimeOffset.Now:O} +{Environment.TickCount64 - sortStartedAt}ms step={completedSteps}/{totalSteps} {message}{Environment.NewLine}");
+        }
+        catch (Exception ex)
+        {
+            sortLoggingEnabled = false;
+            log.Warning(ex, "Sort diagnostic log write failed: {Path}", sortLogPath);
+        }
+    }
+
+    private void TraceSortState(string state)
+    {
+        if (!sortLoggingEnabled) return;
+        var now = Environment.TickCount64;
+        if (state == lastSortState && now - lastSortStateAt < 5000) return;
+        lastSortState = state;
+        lastSortStateAt = now;
+        TraceSort("WAIT " + state);
     }
 
     public void StopAction()
     {
         if (!ActionBusy) return;
+        TraceSort("Stop requested by user");
         stopping = true;
         preparedSwap = null;
         if (waitingForClear && requestedMove != null)
@@ -95,6 +142,8 @@ internal sealed partial class ArmouryScanner
 
     private void FinishAction(string reason, bool success = false)
     {
+        TraceSort($"END status={(success ? "complete" : "failed")} reason={reason} remainingSteps={actionSteps.Count} inFlight={swapInFlight != null} prepared={preparedSwap != null}");
+        sortLoggingEnabled = false;
         Status = success ? OperationStatus.Complete : OperationStatus.Failed;
         ActionStatus = success ? $"{completedSteps}/{totalSteps}"
             : T("ActionResult", T(activeAction?.ToString() ?? "Sort"), reason, completedSteps, totalSteps);
@@ -111,6 +160,7 @@ internal sealed partial class ArmouryScanner
     private void StepCompleted()
     {
         completedSteps++;
+        TraceSort("Swap confirmed");
         RefreshPendingSlots();
         ScheduleActionStep();
         ActionStatus = T("Progress", T(activeAction?.ToString() ?? "Sort"), completedSteps, totalSteps);
@@ -132,13 +182,16 @@ internal sealed partial class ArmouryScanner
         {
             if (actionNeedsScan)
             {
+                TraceSort("Scan started");
                 Snapshot = Scan();
                 if (Snapshot.CapturedAt == null) throw new InvalidOperationException(Snapshot.Status);
+                TraceSort($"Scan complete containers={Snapshot.Containers.Length}");
                 actionCharacterId = playerState.ContentId;
                 actionNeedsScan = false;
                 var clearCandidates = new List<ActionStep>();
                 foreach (var container in Snapshot.Containers.Where(c => config.IsEnabled(c.Type)))
                 {
+                    TraceSort($"Container {container.Type}: status={container.Status} capacity={container.Capacity} items={container.Items.Length} orderAvailable={container.DisplaySlots != null}");
                     if (container.Status != "Loaded" || container.Items.Any(i => i.ItemId == 0 || i.ItemLevel == null || i.InGearset == null))
                         throw new InvalidOperationException(T("Incomplete", container.Name));
                     if (activeAction == ArsenalAction.Clear)
@@ -152,9 +205,11 @@ internal sealed partial class ArmouryScanner
                         var items = container.Items.ToDictionary(i => i.Slot);
                         var slots = order.Select(slot => items.TryGetValue(slot, out var item)
                             ? new SortEntry(item.Fingerprint, item.ItemLevel!.Value, item.InGearset!.Value) : null).ToArray();
+                        TraceSort($"Planning {container.Type}: occupied={slots.Count(s => s != null)} empty={slots.Count(s => s == null)} algorithm={(config.UseNewSortingAlgorithm ? "new" : "legacy")}");
                         var plan = activeAction == ArsenalAction.Random
                             ? InventorySortPlan.Randomize(slots, Random.Shared)
-                            : InventorySortPlan.Create(slots, activeAction == ArsenalAction.Split);
+                            : InventorySortPlan.Create(slots, activeAction == ArsenalAction.Split, config.UseNewSortingAlgorithm);
+                        TraceSort($"Planned {container.Type}: swaps={plan.Count}");
                         foreach (var swap in plan)
                             actionSteps.Enqueue(new(container.Type, container.Capacity, swap, null));
                     }
@@ -179,6 +234,7 @@ internal sealed partial class ArmouryScanner
                         actionSteps.Enqueue(clearStep);
                 }
                 totalSteps = actionSteps.Count;
+                TraceSort($"Plan ready: steps={totalSteps}");
                 RefreshPendingSlots();
                 ScheduleActionStep();
                 ActionStatus = T("Progress", T(activeAction!.Value.ToString()), 0, totalSteps);
@@ -212,14 +268,25 @@ internal sealed partial class ArmouryScanner
                     StepCompleted();
                 }
                 else if (pending.Confirmation.IsExpired(Environment.TickCount64))
+                {
+                    TraceSort($"TIMEOUT {pending.Step.Type} display={swap.Left}/{swap.Right} physical={pending.LeftSlot}/{pending.RightSlot} orderAvailable={order != null} slotsMatch={matches} pendingOperations={HasPendingOperations(inventory)}");
                     throw new InvalidOperationException(T("SwapFailed"));
-                else return;
+                }
+                else
+                {
+                    TraceSortState($"swap confirmation {pending.Step.Type} display={swap.Left}/{swap.Right} physical={pending.LeftSlot}/{pending.RightSlot} orderAvailable={order != null} slotsMatch={matches} deadlineInMs={pending.Deadline - Environment.TickCount64}");
+                    return;
+                }
             }
 
             if (stopping) { FinishAction(T("Canceled")); return; }
             if (actionSteps.Count == 0 && preparedSwap == null) { FinishAction("", true); return; }
-            if (Environment.TickCount64 < nextActionAt) return;
-            if (preparedSwap is { } prepared && Environment.TickCount64 < prepared.Deadline) return;
+            if (Environment.TickCount64 < nextActionAt) { TraceSortState($"action delay remainingMs={nextActionAt - Environment.TickCount64}"); return; }
+            if (preparedSwap is { } prepared && Environment.TickCount64 < prepared.Deadline)
+            {
+                TraceSortState($"swap preparation {prepared.Step.Type} physical={prepared.LeftSlot}/{prepared.RightSlot} remainingMs={prepared.Deadline - Environment.TickCount64}");
+                return;
+            }
 
             foreach (var operation in inventory->PendingOperations)
             {
@@ -227,6 +294,7 @@ internal sealed partial class ArmouryScanner
                 if (inventoryBusySince == 0) inventoryBusySince = Environment.TickCount64;
                 if (Environment.TickCount64 - inventoryBusySince >= 5000)
                     throw new InvalidOperationException(T("InventoryBusy"));
+                TraceSortState($"inventory pending operations for {Environment.TickCount64 - inventoryBusySince}ms");
                 return;
             }
             inventoryBusySince = 0;
@@ -234,6 +302,7 @@ internal sealed partial class ArmouryScanner
             var step = preparedSwap?.Step ?? actionSteps.Dequeue();
             if (!config.IsEnabled(step.Type))
             {
+                TraceSort($"Skipped disabled container {step.Type}");
                 preparedSwap = null;
                 totalSteps--;
                 RefreshPendingSlots();
@@ -252,8 +321,12 @@ internal sealed partial class ArmouryScanner
             var pair = step.Swap!;
             var left = positions[pair.Left];
             var right = positions[pair.Right];
+            TraceSort($"Step {completedSteps + 1}: {step.Type} display={pair.Left}/{pair.Right} physical={left}/{right} left={Describe(pair.BeforeLeft)} right={Describe(pair.BeforeRight)}");
             if (!Matches(inventory, step.Type, left, pair.BeforeLeft) || !Matches(inventory, step.Type, right, pair.BeforeRight))
+            {
+                TraceSort($"PRECONDITION FAILED {step.Type}: left actual={DescribeSlot(inventory, step.Type, left)} right actual={DescribeSlot(inventory, step.Type, right)}");
                 throw new InvalidOperationException(T("Stale"));
+            }
 
             if (activeAction == ArsenalAction.Split)
             {
@@ -277,6 +350,7 @@ internal sealed partial class ArmouryScanner
             var to = pair.BeforeLeft == null ? left : right;
             var deadline = Environment.TickCount64 + MoveConfirmation.TimeoutMilliseconds;
             var result = inventory->MoveItemSlot(step.Type, (ushort)from, step.Type, (ushort)to, true);
+            TraceSort($"MoveItemSlot {step.Type} physical={from}->{to} nativeResult={result} deadlineMs={MoveConfirmation.TimeoutMilliseconds}");
             swapInFlight = new(step, left, right, deadline);
             ValidateMove(inventory, swapInFlight.Confirmation, step.Type, from, step.Type, to, false);
             ActionStatus = T("Working", T(activeAction!.Value.ToString()), completedSteps + 1, totalSteps);
@@ -285,9 +359,25 @@ internal sealed partial class ArmouryScanner
         }
         catch (Exception ex)
         {
+            TraceSort($"ERROR {ex}");
             log.Warning(ex, "Arsenal-Aktion gestoppt");
             FinishAction(ex.Message);
         }
+    }
+
+    private static string Describe(SortEntry? entry) => entry == null ? "empty" : $"fingerprint={entry.Fingerprint} ilvl={entry.Level} gearset={entry.InGearset}";
+
+    private static unsafe string DescribeSlot(InventoryManager* inventory, InventoryType type, int slot)
+    {
+        var item = ReadSlot(inventory, type, slot);
+        return item == null ? "unreadable" : item->IsSymbolic ? "symbolic" : item->ItemId == 0 ? "empty" : $"fingerprint={Fingerprint(item)} itemId={item->ItemId}";
+    }
+
+    private static unsafe bool HasPendingOperations(InventoryManager* inventory)
+    {
+        foreach (var operation in inventory->PendingOperations)
+            if (!operation.IsEmpty) return true;
+        return false;
     }
 
     private static unsafe bool Matches(InventoryManager* inventory, InventoryType type, int slot, SortEntry? expected)

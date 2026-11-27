@@ -38,11 +38,26 @@ for (var example = 0; example < 200; example++)
     foreach (var split in new[] { false, true })
     {
         var actual = Replay(slots, InventorySortPlan.Create(slots, split));
+        var optimized = Replay(slots, InventorySortPlan.Create(slots, split, true));
         var expected = slots.OrderBy(i => i == null ? 1 : split && !i.InGearset ? 2 : 0)
             .ThenByDescending(i => i?.Level ?? 0);
         Assert(actual.SequenceEqual(expected), "Duplicate-item ordering failed");
+        Assert(optimized.SequenceEqual(actual), "New sorting algorithm failed duplicate-item ordering");
         cases++;
     }
+}
+
+foreach (var size in new[] { 0, 1, 2, 26, 35, 50 })
+foreach (var split in new[] { false, true })
+for (var example = 0; example < 100; example++)
+{
+    var slots = Enumerable.Range(0, size).Select(i => random.Next(4) == 0 ? null
+        : new SortEntry($"item-{i}", random.Next(1, 6), random.Next(2) == 0)).ToArray();
+    var expected = Replay(slots, InventorySortPlan.Create(slots, split));
+    var actual = Replay(slots, InventorySortPlan.Create(slots, split, true));
+    Assert(actual.SequenceEqual(expected), "New sorting algorithm produced a different final order");
+    Assert(InventorySortPlan.Create(actual, split, true).Count == 0, "New sorting algorithm did not finish");
+    cases++;
 }
 
 for (var example = 0; example < 100; example++)

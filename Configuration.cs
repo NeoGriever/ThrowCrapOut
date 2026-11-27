@@ -10,6 +10,7 @@ public sealed class Configuration : IPluginConfiguration
     public int DelayMilliseconds { get; set; } = 500;
     public int FreeInventorySlots { get; set; }
     public bool FirstHighLevelGear { get; set; }
+    public bool UseNewSortingAlgorithm { get; set; }
     public Language Language { get; set; } = Language.English;
     public bool ChatInfos { get; set; } = true;
     public HashSet<InventoryType> DisabledCategories { get; set; } = [];

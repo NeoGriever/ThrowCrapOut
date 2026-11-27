@@ -36,7 +36,8 @@ public sealed class Plugin : IDalamudPlugin
             config.Version = 4;
             pluginInterface.SavePluginConfig(config);
         }
-        scanner = new ArmouryScanner(clientState, playerState, data, log, config, chat);
+        scanner = new ArmouryScanner(clientState, playerState, data, log, config, chat,
+            Path.Combine(pluginInterface.GetPluginConfigDirectory(), "ThrowCrapOut.Sort.log"));
         uiFont = pluginInterface.UiBuilder.FontAtlas.NewGameFontHandle(new GameFontStyle(GameFontFamily.Axis, 17));
         var previousLanguage = config.Language;
         configWindow = new ConfigWindow(config, () =>

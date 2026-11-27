@@ -12,7 +12,7 @@ internal sealed class ConfigWindow(Configuration config, Action save) : Window("
     public override void PreDraw()
     {
         WindowName = $"ThrowCrapOut - {T("Settings")}###TcoConfig";
-        Size = new Vector2(349, 365);
+        Size = new Vector2(349, 385);
         SizeCondition = ImGuiCond.Always;
         SizeConstraints = new WindowSizeConstraints { MinimumSize = Size.Value, MaximumSize = Size.Value };
         Flags = ImGuiWindowFlags.NoResize;
@@ -56,6 +56,12 @@ internal sealed class ConfigWindow(Configuration config, Action save) : Window("
         if (ImGui.Checkbox(T("FirstHighLevelGear"), ref firstHighLevelGear))
         {
             config.FirstHighLevelGear = firstHighLevelGear;
+            save();
+        }
+        var useNewSortingAlgorithm = config.UseNewSortingAlgorithm;
+        if (ImGui.Checkbox("Use new sorting algorithm##UseNewSortingAlgorithm", ref useNewSortingAlgorithm))
+        {
+            config.UseNewSortingAlgorithm = useNewSortingAlgorithm;
             save();
         }
         var labels = MainWindow.CardOrder.Select(type => T(type.ToString())).ToArray();
