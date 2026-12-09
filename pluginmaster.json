@@ -3,7 +3,7 @@
     "Author": "mind",
     "Name": "ThrowCrapOut",
     "InternalName": "ThrowCrapOut",
-    "AssemblyVersion": "0.6.0.4",
+    "AssemblyVersion": "0.6.0.5",
     "Description": "Compact armoury overview with Sort, Split and Clear actions. Supports English, German, French and Japanese. Open with /tco; settings with /tco config.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/NeoGriever/ThrowCrapOut",
@@ -18,11 +18,11 @@
     "IconUrl": "https://raw.githubusercontent.com/NeoGriever/ThrowCrapOut/main/plugins/ThrowCrapOut/icon.png",
     "DownloadLinkInstall": "https://github.com/NeoGriever/ThrowCrapOut/raw/main/plugins/ThrowCrapOut/latest.zip",
     "DownloadLinkUpdate": "https://github.com/NeoGriever/ThrowCrapOut/raw/main/plugins/ThrowCrapOut/latest.zip",
-    "LastUpdate": 1795789411,
+    "LastUpdate": 1796818393,
     "IsHide": false,
     "IsTestingExclusive": false,
     "TestingDalamudApiLevel": 15,
-    "TestingAssemblyVersion": "0.6.0.4",
+    "TestingAssemblyVersion": "0.6.0.5",
     "DownloadLinkTesting": "https://github.com/NeoGriever/ThrowCrapOut/raw/main/plugins/ThrowCrapOut/latest.zip"
   }
 ]

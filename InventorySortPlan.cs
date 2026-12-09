@@ -67,11 +67,6 @@ internal static class InventorySortPlan
         return result.Count < legacy.Count ? result : legacy;
     }
 
-    public static List<SlotSwap> Create(SortEntry?[] slots, bool split, bool useNewAlgorithm)
-    {
-        return useNewAlgorithm ? CreateOptimized(slots, split) : Create(slots, split);
-    }
-
     private readonly record struct SlotKey(SortEntry? Item);
 
     public static List<SlotSwap> Randomize(SortEntry?[] slots, Random random)

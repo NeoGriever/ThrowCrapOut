@@ -3,7 +3,7 @@
     "Author": "mind",
     "Name": "ThrowCrapOut",
     "InternalName": "ThrowCrapOut",
-    "AssemblyVersion": "0.6.0.4",
+    "AssemblyVersion": "0.6.0.5",
     "Description": "Compact armoury overview with Sort, Split and Clear actions. Supports English, German, French and Japanese. Open with /tco; settings with /tco config.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/NeoGriever/ThrowCrapOut",

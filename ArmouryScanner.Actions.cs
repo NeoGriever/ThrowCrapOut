@@ -19,8 +19,6 @@ internal sealed partial class ArmouryScanner
     private bool waitingForClear;
     private bool stopping;
     private SwapInFlight? swapInFlight;
-    private SwapInFlight? preparedSwap;
-    private long nextActionAt;
     private long inventoryBusySince;
     private int completedSteps;
     private int totalSteps;
@@ -37,9 +35,8 @@ internal sealed partial class ArmouryScanner
     public string ActionStatus { get; private set; } = "";
 
     public bool IsActiveSlot(InventoryType type, int slot) =>
-        requestedMove is { } request && Environment.TickCount64 >= moveHighlightAt && request.Source == type && request.Item.Slot == slot ||
+        requestedMove is { } request && request.Source == type && request.Item.Slot == slot ||
         inFlightMove is { } move && move.Request.Source == type && move.Request.Item.Slot == slot ||
-        preparedSwap is { } preview && preview.Step.Type == type && (preview.LeftSlot == slot || preview.RightSlot == slot) ||
         swapInFlight is { } swap && swap.Step.Type == type && (swap.LeftSlot == slot || swap.RightSlot == slot);
 
     public bool IsPendingSlot(InventoryType type, int slot) => config.IsEnabled(type) &&
@@ -74,7 +71,7 @@ internal sealed partial class ArmouryScanner
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(sortLogPath)!);
-                File.WriteAllText(sortLogPath, $"{DateTimeOffset.Now:O} START action={action} algorithm={(config.UseNewSortingAlgorithm ? "new" : "legacy")} delayMs={config.EffectiveDelay} version=0.6.0.4{Environment.NewLine}");
+                File.WriteAllText(sortLogPath, $"{DateTimeOffset.Now:O} START action={action} algorithm=optimized fast=true version=0.6.0.4{Environment.NewLine}");
             }
             catch (Exception ex)
             {
@@ -87,7 +84,7 @@ internal sealed partial class ArmouryScanner
         actionNeedsScan = true;
         actionCharacterId = 0;
         completedSteps = totalSteps = 0;
-        nextActionAt = inventoryBusySince = 0;
+        inventoryBusySince = 0;
         stopping = false;
         MoveStatus = "";
         ActionStatus = T("Scanning", T(action.ToString()));
@@ -124,7 +121,6 @@ internal sealed partial class ArmouryScanner
         if (!ActionBusy) return;
         TraceSort("Stop requested by user");
         stopping = true;
-        preparedSwap = null;
         if (waitingForClear && requestedMove != null)
         {
             requestedMove = null;
@@ -142,7 +138,7 @@ internal sealed partial class ArmouryScanner
 
     private void FinishAction(string reason, bool success = false)
     {
-        TraceSort($"END status={(success ? "complete" : "failed")} reason={reason} remainingSteps={actionSteps.Count} inFlight={swapInFlight != null} prepared={preparedSwap != null}");
+        TraceSort($"END status={(success ? "complete" : "failed")} reason={reason} remainingSteps={actionSteps.Count} inFlight={swapInFlight != null}");
         sortLoggingEnabled = false;
         Status = success ? OperationStatus.Complete : OperationStatus.Failed;
         ActionStatus = success ? $"{completedSteps}/{totalSteps}"
@@ -152,7 +148,7 @@ internal sealed partial class ArmouryScanner
         actionCharacterId = 0;
         actionSteps.Clear();
         pendingSlots.Clear();
-        swapInFlight = preparedSwap = null;
+        swapInFlight = null;
         waitingForClear = actionNeedsScan = false;
         RequestRefresh();
     }
@@ -162,17 +158,10 @@ internal sealed partial class ArmouryScanner
         completedSteps++;
         TraceSort("Swap confirmed");
         RefreshPendingSlots();
-        ScheduleActionStep();
         ActionStatus = T("Progress", T(activeAction?.ToString() ?? "Sort"), completedSteps, totalSteps);
+        if (config.ChatInfos && (activeAction is ArsenalAction.Sort or ArsenalAction.Split))
+            chat.Print("[TCO] " + ActionStatus);
         RequestRefresh();
-    }
-
-    private void ScheduleActionStep()
-    {
-        var start = Environment.TickCount64;
-        var delay = config.EffectiveDelay;
-        nextActionAt = start + delay * 30 / 100;
-        nextOperationAt = Math.Max(nextOperationAt, start + delay);
     }
 
     private unsafe void UpdateAction()
@@ -205,10 +194,10 @@ internal sealed partial class ArmouryScanner
                         var items = container.Items.ToDictionary(i => i.Slot);
                         var slots = order.Select(slot => items.TryGetValue(slot, out var item)
                             ? new SortEntry(item.Fingerprint, item.ItemLevel!.Value, item.InGearset!.Value) : null).ToArray();
-                        TraceSort($"Planning {container.Type}: occupied={slots.Count(s => s != null)} empty={slots.Count(s => s == null)} algorithm={(config.UseNewSortingAlgorithm ? "new" : "legacy")}");
+                        TraceSort($"Planning {container.Type}: occupied={slots.Count(s => s != null)} empty={slots.Count(s => s == null)} algorithm=optimized");
                         var plan = activeAction == ArsenalAction.Random
                             ? InventorySortPlan.Randomize(slots, Random.Shared)
-                            : InventorySortPlan.Create(slots, activeAction == ArsenalAction.Split, config.UseNewSortingAlgorithm);
+                            : InventorySortPlan.CreateOptimized(slots, activeAction == ArsenalAction.Split);
                         TraceSort($"Planned {container.Type}: swaps={plan.Count}");
                         foreach (var swap in plan)
                             actionSteps.Enqueue(new(container.Type, container.Capacity, swap, null));
@@ -229,14 +218,12 @@ internal sealed partial class ArmouryScanner
                             throw new InvalidOperationException(T("InventoryCapacity", clearCandidates.Count + config.EffectiveFreeInventorySlots,
                                 freeSlots, config.EffectiveFreeInventorySlots));
                     }
-                    foreach (var clearStep in ClearPlanning.Order(clearCandidates, candidate => candidate.ClearItem!.ItemLevel!.Value,
-                                 config.FirstHighLevelGear))
+                    foreach (var clearStep in ClearPlanning.Order(clearCandidates, candidate => candidate.ClearItem!.ItemLevel!.Value))
                         actionSteps.Enqueue(clearStep);
                 }
                 totalSteps = actionSteps.Count;
                 TraceSort($"Plan ready: steps={totalSteps}");
                 RefreshPendingSlots();
-                ScheduleActionStep();
                 ActionStatus = T("Progress", T(activeAction!.Value.ToString()), 0, totalSteps);
             }
 
@@ -260,9 +247,7 @@ internal sealed partial class ArmouryScanner
                 var matches = order != null && order[swap.Left] == pending.LeftSlot && order[swap.Right] == pending.RightSlot &&
                     Matches(inventory, pending.Step.Type, pending.LeftSlot, swap.BeforeRight) &&
                     Matches(inventory, pending.Step.Type, pending.RightSlot, swap.BeforeLeft);
-                var fromSlot = swap.BeforeLeft == null ? pending.RightSlot : pending.LeftSlot;
-                var toSlot = swap.BeforeLeft == null ? pending.LeftSlot : pending.RightSlot;
-                if (ValidateMove(inventory, pending.Confirmation, pending.Step.Type, fromSlot, pending.Step.Type, toSlot, matches))
+                if (ValidateMove(inventory, pending.Confirmation, matches))
                 {
                     swapInFlight = null;
                     StepCompleted();
@@ -280,13 +265,7 @@ internal sealed partial class ArmouryScanner
             }
 
             if (stopping) { FinishAction(T("Canceled")); return; }
-            if (actionSteps.Count == 0 && preparedSwap == null) { FinishAction("", true); return; }
-            if (Environment.TickCount64 < nextActionAt) { TraceSortState($"action delay remainingMs={nextActionAt - Environment.TickCount64}"); return; }
-            if (preparedSwap is { } prepared && Environment.TickCount64 < prepared.Deadline)
-            {
-                TraceSortState($"swap preparation {prepared.Step.Type} physical={prepared.LeftSlot}/{prepared.RightSlot} remainingMs={prepared.Deadline - Environment.TickCount64}");
-                return;
-            }
+            if (actionSteps.Count == 0) { FinishAction("", true); return; }
 
             foreach (var operation in inventory->PendingOperations)
             {
@@ -299,18 +278,17 @@ internal sealed partial class ArmouryScanner
             }
             inventoryBusySince = 0;
 
-            var step = preparedSwap?.Step ?? actionSteps.Dequeue();
+            var step = actionSteps.Dequeue();
             if (!config.IsEnabled(step.Type))
             {
                 TraceSort($"Skipped disabled container {step.Type}");
-                preparedSwap = null;
                 totalSteps--;
                 RefreshPendingSlots();
                 return;
             }
             if (step.ClearItem is { } clearItem)
             {
-                QueueMove(step.Type, clearItem, true);
+                QueueMove(step.Type, clearItem);
                 waitingForClear = true;
                 ActionStatus = T("Working", T(activeAction!.Value.ToString()), completedSteps + 1, totalSteps);
                 return;
@@ -337,22 +315,13 @@ internal sealed partial class ArmouryScanner
                         throw new InvalidOperationException(T("GearsetChanged"));
             }
 
-            if (preparedSwap == null || preparedSwap.LeftSlot != left || preparedSwap.RightSlot != right)
-            {
-                preparedSwap = new(step, left, right,
-                    Math.Max(nextOperationAt, Environment.TickCount64 + config.EffectiveDelay * 70 / 100));
-                ActionStatus = T("Working", T(activeAction!.Value.ToString()), completedSteps + 1, totalSteps);
-                return;
-            }
-            preparedSwap = null;
-
             var from = pair.BeforeLeft == null ? right : left;
             var to = pair.BeforeLeft == null ? left : right;
             var deadline = Environment.TickCount64 + MoveConfirmation.TimeoutMilliseconds;
             var result = inventory->MoveItemSlot(step.Type, (ushort)from, step.Type, (ushort)to, true);
             TraceSort($"MoveItemSlot {step.Type} physical={from}->{to} nativeResult={result} deadlineMs={MoveConfirmation.TimeoutMilliseconds}");
             swapInFlight = new(step, left, right, deadline);
-            ValidateMove(inventory, swapInFlight.Confirmation, step.Type, from, step.Type, to, false);
+            ValidateMove(inventory, swapInFlight.Confirmation, false);
             ActionStatus = T("Working", T(activeAction!.Value.ToString()), completedSteps + 1, totalSteps);
             log.Debug("{Action}: {Type} display positions {Left}/{Right}, physical {From}->{To}, result {Result}",
                 activeAction?.ToString() ?? "Sort", step.Type, pair.Left, pair.Right, from, to, result);

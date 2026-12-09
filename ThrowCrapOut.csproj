@@ -1,6 +1,6 @@
 <Project Sdk="Dalamud.NET.Sdk/15.0.0">
   <PropertyGroup>
-    <Version>0.6.0.4</Version>
+    <Version>0.6.0.5</Version>
     <AssemblyName>ThrowCrapOut</AssemblyName>
     <RootNamespace>ThrowCrapOut</RootNamespace>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -12,10 +12,11 @@
     <Punchline>Organize your armoury and move unused gear to inventory.</Punchline>
     <Description>Compact armoury overview with Sort, Split and Clear actions. Supports English, German, French and Japanese. Open with /tco; settings with /tco config.</Description>
     <Tags>armoury;inventory;gearset</Tags>
-    <Changelog>0.6.0.4: Exposed the new sorting algorithm and added a per-run diagnostic log.</Changelog>
+    <Changelog>Fast Armoury actions and high item level first when clearing.</Changelog>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Tests/**/*.cs" />
+    <Compile Remove="Stylist/**/*.cs" />
     <Content Include="images/icon.png" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

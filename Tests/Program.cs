@@ -38,7 +38,7 @@ for (var example = 0; example < 200; example++)
     foreach (var split in new[] { false, true })
     {
         var actual = Replay(slots, InventorySortPlan.Create(slots, split));
-        var optimized = Replay(slots, InventorySortPlan.Create(slots, split, true));
+        var optimized = Replay(slots, InventorySortPlan.CreateOptimized(slots, split));
         var expected = slots.OrderBy(i => i == null ? 1 : split && !i.InGearset ? 2 : 0)
             .ThenByDescending(i => i?.Level ?? 0);
         Assert(actual.SequenceEqual(expected), "Duplicate-item ordering failed");
@@ -54,9 +54,9 @@ for (var example = 0; example < 100; example++)
     var slots = Enumerable.Range(0, size).Select(i => random.Next(4) == 0 ? null
         : new SortEntry($"item-{i}", random.Next(1, 6), random.Next(2) == 0)).ToArray();
     var expected = Replay(slots, InventorySortPlan.Create(slots, split));
-    var actual = Replay(slots, InventorySortPlan.Create(slots, split, true));
+    var actual = Replay(slots, InventorySortPlan.CreateOptimized(slots, split));
     Assert(actual.SequenceEqual(expected), "New sorting algorithm produced a different final order");
-    Assert(InventorySortPlan.Create(actual, split, true).Count == 0, "New sorting algorithm did not finish");
+    Assert(InventorySortPlan.CreateOptimized(actual, split).Count == 0, "Optimized sorting algorithm did not finish");
     cases++;
 }
 
@@ -97,28 +97,11 @@ Assert(Text.Get(Language.English, "Moved", "Copper Gorget", "AST WHM", 4) ==
 Console.WriteLine($"Passed localization checks for {Text.Strings.Count} messages in all four languages.");
 
 var confirmation = new MoveConfirmation(5000);
-Assert(!confirmation.Update(0, false, false, true), "Local changes alone must not confirm a move");
-Assert(!confirmation.Update(1000, false, false, true), "Unobserved requests must not confirm after waiting");
-Assert(!confirmation.Update(1010, true, true, true), "Pending request must block confirmation");
-Assert(!confirmation.Update(1100, false, false, true), "Queue drainage must start stability observation");
-Assert(!confirmation.Update(1349, false, false, true), "Stable interval too short");
-Assert(!confirmation.Update(1350, false, false, false), "Rollback must reset stability observation");
-Assert(!confirmation.Update(1400, false, false, true), "Recovered state must restart stability observation");
-Assert(!confirmation.Update(1650, false, true, true), "New pending work must reset stability observation");
-Assert(!confirmation.Update(1700, false, false, true), "Queue must remain drained during stability observation");
-Assert(confirmation.Update(1950, false, false, true), "Drained request and stable matching slots must confirm");
-Assert(!new MoveConfirmation(5000).Update(2000, false, false, true), "Confirmation must not leak between moves");
-var timeout = new MoveConfirmation(MoveConfirmation.TimeoutMilliseconds);
-Assert(!timeout.Update(0, true, true, false), "Request starts unconfirmed");
-Assert(!timeout.Update(4750, false, false, true), "Late matching state starts stability observation");
-Assert(!timeout.IsExpired(4999), "Confirmation deadline expired too early");
-Assert(timeout.IsExpired(5000), "Confirmation must expire at exactly five seconds");
-Assert(!timeout.Update(5000, false, false, true), "Confirmation at the deadline must not succeed");
-Assert(!timeout.Update(6000, false, false, true), "Late confirmation must not override timeout");
-var justInTime = new MoveConfirmation(5000);
-Assert(!justInTime.Update(4749, true, false, true), "Stable interval must be observed");
-Assert(justInTime.Update(4999, false, false, true), "Confirmation before the deadline must succeed immediately");
-Console.WriteLine("Passed move confirmation checks, including rollback, pending operations and the five-second deadline.");
+Assert(!confirmation.Update(0, true, true), "Pending operations must block confirmation");
+Assert(!confirmation.Update(1, false, false), "Resulting slots must match");
+Assert(confirmation.Update(2, false, true), "Settled move must confirm immediately");
+Assert(!confirmation.Update(5000, false, true), "Expired move must not confirm");
+Console.WriteLine("Passed fast move confirmation checks.");
 
 var candidates = new[]
 {
@@ -127,11 +110,9 @@ var candidates = new[]
     (Category: "Ear", Level: 90, Slot: 0),
     (Category: "Body", Level: 70, Slot: 2),
 };
-Assert(ClearPlanning.Order(candidates, item => item.Level, false).SequenceEqual(candidates),
-    "Default clear order must stay unchanged");
-Assert(ClearPlanning.Order(candidates, item => item.Level, true).Select(item => item.Level)
+Assert(ClearPlanning.Order(candidates, item => item.Level).Select(item => item.Level)
     .SequenceEqual(new[] { 90, 70, 70, 40 }), "Clear order must span all categories");
-Assert(ClearPlanning.Order(candidates, item => item.Level, true).Where(item => item.Level == 70)
+Assert(ClearPlanning.Order(candidates, item => item.Level).Where(item => item.Level == 70)
     .Select(item => item.Category).SequenceEqual(new[] { "Main", "Body" }),
     "Equal item levels must retain their original order");
 Assert(ClearPlanning.HasCapacity(12, 5, 7), "Exact capacity must be accepted");

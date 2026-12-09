@@ -161,6 +161,7 @@ internal sealed class MainWindow(ArmouryScanner scanner, Configuration config, A
         var radius = 4.3f * scale;
         var textColor = ImGui.GetColorU32(ImGuiCol.Text);
         var muted = ImGui.GetColorU32(ImGuiCol.TextDisabled);
+        var countColor = ImGui.GetColorU32(new Vector4(0.78f, 0.80f, 0.83f, 1f));
         var enabled = config.IsEnabled(container.Type);
         var background = enabled ? new Vector4(0.055f, 0.065f, 0.075f, 0.90f) : new Vector4(0.035f, 0.035f, 0.035f, 0.95f);
         var border = enabled ? new Vector4(0.25f, 0.28f, 0.31f, 0.8f) : new Vector4(0.12f, 0.12f, 0.12f, 0.8f);
@@ -174,7 +175,7 @@ internal sealed class MainWindow(ArmouryScanner scanner, Configuration config, A
             label = label.TrimEnd('…')[..^1] + "…";
         draw.AddText(textOrigin, enabled ? textColor : muted, label);
         var count = container.Items.Count(i => i.ItemId != 0);
-        draw.AddText(textOrigin + new Vector2(0, ImGui.GetFontSize() * 1.45f), muted,
+        draw.AddText(textOrigin + new Vector2(0, ImGui.GetFontSize() * 1.45f), countColor,
           container.Status == "Loaded" ? $"{count} / {container.Capacity}" : T(container.Status));
         var rows = (container.Capacity + 4) / 5;
         var gridOrigin = origin + new Vector2(width - padding - pitch * 5, (height - rows * pitch) / 2);

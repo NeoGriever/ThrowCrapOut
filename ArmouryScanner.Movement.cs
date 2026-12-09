@@ -21,9 +21,6 @@ internal sealed partial class ArmouryScanner
     private MoveRequest? requestedMove;
     private MoveInFlight? inFlightMove;
     private bool lastMoveSucceeded;
-    private long nextOperationAt;
-    private long moveHighlightAt;
-    private long moveExecuteAt;
     public bool MoveBusy => requestedMove != null || inFlightMove != null;
     public string MoveStatus { get; private set; } = "";
 
@@ -34,7 +31,7 @@ internal sealed partial class ArmouryScanner
         QueueMove(source, item);
     }
 
-    private void QueueMove(InventoryType source, ItemSnapshot item, bool prepared = false)
+    private void QueueMove(InventoryType source, ItemSnapshot item)
     {
         if (!ActionBusy)
         {
@@ -44,10 +41,6 @@ internal sealed partial class ArmouryScanner
             totalSteps = 1;
         }
         lastMoveSucceeded = false;
-        var now = Environment.TickCount64;
-        var delay = config.EffectiveDelay;
-        moveHighlightAt = prepared ? now : now + delay * 30 / 100;
-        moveExecuteAt = Math.Max(nextOperationAt, prepared ? now + delay * 70 / 100 : now + delay);
         requestedMove = new(characterId, source, item);
         MoveStatus = T("Working", T("Clear"), 1, 1);
     }
@@ -65,7 +58,6 @@ internal sealed partial class ArmouryScanner
 
     private void FinishMove(string message, bool success = false)
     {
-        nextOperationAt = Environment.TickCount64 + config.EffectiveDelay;
         lastMoveSucceeded = success;
         MoveStatus = success ? "1/1" : message;
         if (!ActionBusy)
@@ -98,8 +90,7 @@ internal sealed partial class ArmouryScanner
                 var matches = source != null && !source->IsSymbolic && source->ItemId == 0 &&
                     destination != null && !destination->IsSymbolic && Fingerprint(destination) == pending.Request.Item.Fingerprint &&
                     FindVisibleIndex(pending.Destination, pending.Slot) == pending.VisibleIndex;
-                if (ValidateMove(inventory, pending.Confirmation, pending.Request.Source, pending.Request.Item.Slot,
-                    pending.Destination, pending.Slot, matches))
+                if (ValidateMove(inventory, pending.Confirmation, matches))
                 {
                     if (config.ChatInfos) chat.Print("[TCO] " + FormatMoved(pending.Request.Item));
                     FinishMove("", true);
@@ -109,7 +100,6 @@ internal sealed partial class ArmouryScanner
                 return;
             }
 
-            if (Environment.TickCount64 < moveExecuteAt) return;
             var request = requestedMove!;
             if (!config.IsEnabled(request.Source))
             {
@@ -213,7 +203,7 @@ internal sealed partial class ArmouryScanner
                 var result = inventory->MoveItemSlot(request.Source, (ushort)request.Item.Slot, type, (ushort)slot, true);
                 requestedMove = null;
                 inFlightMove = new(request, type, slot, index, sorter->ItemsPerPage, deadline, result);
-                ValidateMove(inventory, inFlightMove.Confirmation, request.Source, request.Item.Slot, type, slot, false);
+                ValidateMove(inventory, inFlightMove.Confirmation, false);
                 MoveStatus = T("Working", T("Clear"), 1, 1);
                 return;
             }
@@ -226,20 +216,12 @@ internal sealed partial class ArmouryScanner
         }
     }
 
-    private static unsafe bool ValidateMove(InventoryManager* inventory, MoveConfirmation confirmation,
-        InventoryType source, int sourceSlot, InventoryType destination, int destinationSlot, bool slotsMatch)
+    private static unsafe bool ValidateMove(InventoryManager* inventory, MoveConfirmation confirmation, bool slotsMatch)
     {
-        var observed = false;
-        var pending = false;
         foreach (var operation in inventory->PendingOperations)
-        {
-            if (operation.IsEmpty) continue;
-            pending = true;
-            if (operation.SourceInventoryType == source && operation.SourceInventorySlot == sourceSlot &&
-                operation.DestinationInventoryType == destination && operation.DestinationInventorySlot == destinationSlot)
-                observed = true;
-        }
-        return confirmation.Update(Environment.TickCount64, observed, pending, slotsMatch);
+            if (!operation.IsEmpty)
+                return confirmation.Update(Environment.TickCount64, true, slotsMatch);
+        return confirmation.Update(Environment.TickCount64, false, slotsMatch);
     }
 
     private string FormatMoved(ItemSnapshot item)

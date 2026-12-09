@@ -26,10 +26,6 @@ public sealed class Plugin : IDalamudPlugin
         this.framework = framework;
         var config = pluginInterface.GetPluginConfig() as Configuration ?? new Configuration();
         config.DisabledCategories ??= [];
-        if (config.Version < 3)
-        {
-            config.DelayMilliseconds = config.EffectiveDelay;
-        }
         if (config.Version < 4 || config.FreeInventorySlots != config.EffectiveFreeInventorySlots)
         {
             config.FreeInventorySlots = config.EffectiveFreeInventorySlots;
